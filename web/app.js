@@ -357,7 +357,7 @@
       r.laeden[k].forEach(function (e) {
         var a = e.angebot, nr = alle.length; alle.push(a);
         h += '<div class="pk"><div class="pkopf"><b>' + esc(e.sache.name) + '</b><span class="ppreis">' + (a.preis != null ? preisText(a.preis) : "Preis im Bild") + "</span></div>" +
-          '<div class="pname">' + esc(a.name) + (a.seite ? " · Seite " + a.seite.nr : "") + "</div>" + ausschnitt(a, nr) + "</div>";
+          '<div class="pname"><span class="pbei">bei ' + esc(k) + "</span> " + esc(a.name) + (a.seite ? " · Seite " + a.seite.nr : "") + "</div>" + ausschnitt(a, nr) + "</div>";
       });
       h += "</div>";
     });
