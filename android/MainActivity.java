@@ -1,0 +1,218 @@
+package de.schroeter.sparkorb;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.location.Location;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognizerIntent;
+import android.view.ViewGroup;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+
+/** SparKorb: zeigt die Seite aus der App selbst (kein Server noetig) und hilft ihr mit Sprache, Standort, Navigation und Updates. */
+public class MainActivity extends Activity {
+
+    static final int SPRACHE = 55, STANDORT = 2;
+    WebView web;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private boolean standortGeliefert;
+    private long downloadId = -1;
+    private BroadcastReceiver downloadFertig;
+
+    @Override
+    protected void onCreate(Bundle s) {
+        super.onCreate(s);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#0f1412"));
+        setContentView(web, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        WebSettings st = web.getSettings();
+        st.setJavaScriptEnabled(true);
+        st.setDomStorageEnabled(true);
+        st.setAllowFileAccess(true);
+        st.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("file".equals(u.getScheme())) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Throwable ignored) { }
+                return true;
+            }
+        });
+        web.addJavascriptInterface(new Bruecke(this), "SK");
+        web.loadUrl("file:///android_asset/web/index.html");
+    }
+
+    void js(final String code) { h.post(() -> { try { web.evaluateJavascript(code, null); } catch (Throwable ignored) { } }); }
+
+    // ---------- Sprache (Google-Spracheingabe des Handys) ----------
+    void spracheStarten() {
+        h.post(() -> {
+            try {
+                Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "de-DE")
+                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Was soll auf die Liste?");
+                startActivityForResult(i, SPRACHE);
+            } catch (Throwable t) {
+                js("window.skSprache&&window.skSprache(null,'Spracheingabe fehlt auf dem Handy')");
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == SPRACHE) {
+            String text = null;
+            if (res == RESULT_OK && data != null) {
+                ArrayList<String> l = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (l != null && !l.isEmpty()) text = l.get(0);
+            }
+            js("window.skSprache&&window.skSprache(" + (text == null ? "null" : JSONObject.quote(text)) + ")");
+            return;
+        }
+        super.onActivityResult(req, res, data);
+    }
+
+    // ---------- Standort ----------
+    void standortHolen() {
+        h.post(() -> {
+            if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+                    && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, STANDORT);
+                return;
+            }
+            standortGeliefert = false;
+            Location best = null;
+            try {
+                LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+                for (String p : lm.getProviders(true)) {
+                    Location l = lm.getLastKnownLocation(p);
+                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                }
+                final Location alt = best;
+                if (best != null && System.currentTimeMillis() - best.getTime() < 10 * 60 * 1000) { standortLiefern(best); return; }
+                String prov = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER
+                        : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : null;
+                if (prov == null) { if (alt != null) standortLiefern(alt); else standortFehler("Standort ist am Handy ausgeschaltet"); return; }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    lm.getCurrentLocation(prov, null, getMainExecutor(), l -> { if (l != null) standortLiefern(l); else if (alt != null) standortLiefern(alt); else standortFehler("Standort nicht gefunden"); });
+                } else {
+                    lm.requestSingleUpdate(prov, new android.location.LocationListener() {
+                        public void onLocationChanged(Location l) { standortLiefern(l); }
+                        public void onStatusChanged(String a, int b, Bundle c) { }
+                        public void onProviderEnabled(String a) { }
+                        public void onProviderDisabled(String a) { }
+                    }, Looper.getMainLooper());
+                }
+                h.postDelayed(() -> { if (!standortGeliefert) { if (alt != null) standortLiefern(alt); else standortFehler("Standort nicht gefunden"); } }, 15000);
+            } catch (SecurityException e) {
+                standortFehler("Standort nicht erlaubt");
+            } catch (Throwable t) {
+                if (best != null) standortLiefern(best); else standortFehler("Standort nicht gefunden");
+            }
+        });
+    }
+
+    private void standortLiefern(Location l) {
+        if (standortGeliefert) return;
+        standortGeliefert = true;
+        js("window.skStandort&&window.skStandort({lat:" + l.getLatitude() + ",lon:" + l.getLongitude() + "})");
+    }
+
+    private void standortFehler(String grund) {
+        if (standortGeliefert) return;
+        standortGeliefert = true;
+        js("window.skStandort&&window.skStandort(null," + JSONObject.quote(grund) + ")");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req == STANDORT) {
+            boolean ok = false;
+            for (int r : res) if (r == PackageManager.PERMISSION_GRANTED) ok = true;
+            if (ok) standortHolen(); else { standortGeliefert = false; standortFehler("Standort nicht erlaubt"); }
+        }
+    }
+
+    // ---------- Update: neue APK laden und installieren ----------
+    void updateLaden(final String url) {
+        h.post(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                    js("window.skUpdateStand&&window.skUpdateStand('erlauben')");
+                    return;
+                }
+                final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+                        .setTitle("SparKorb Update")
+                        .setMimeType("application/vnd.android.package-archive")
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                        .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "SparKorb-" + System.currentTimeMillis() + ".apk");
+                if (downloadFertig != null) { try { unregisterReceiver(downloadFertig); } catch (Throwable ignored) { } }
+                downloadFertig = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, Intent in) {
+                        long id = in.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                        if (id != downloadId) return;
+                        try { unregisterReceiver(this); } catch (Throwable ignored) { }
+                        downloadFertig = null;
+                        Uri u = dm.getUriForDownloadedFile(id);
+                        if (u == null) { js("window.skUpdateStand&&window.skUpdateStand('fehler')"); return; }
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive")
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                            js("window.skUpdateStand&&window.skUpdateStand('installieren')");
+                        } catch (Throwable t) { js("window.skUpdateStand&&window.skUpdateStand('fehler')"); }
+                    }
+                };
+                IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadFertig, f, Context.RECEIVER_EXPORTED);
+                else registerReceiver(downloadFertig, f);
+                downloadId = dm.enqueue(r);
+                js("window.skUpdateStand&&window.skUpdateStand('laedt')");
+            } catch (Throwable t) {
+                oeffnen(url); // Notfall: im Browser laden
+            }
+        });
+    }
+
+    void oeffnen(String url) {
+        try { if (url != null && url.startsWith("https://")) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (downloadFertig != null) { try { unregisterReceiver(downloadFertig); } catch (Throwable ignored) { } }
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        js("window.skZurueck?window.skZurueck():0");
+    }
+
+    void beenden() { h.post(() -> moveTaskToBack(true)); }
+}

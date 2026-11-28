@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'de.schroeter.sparkorb'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'de.schroeter.sparkorb'
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+
+    signingConfigs {
+        sparkorb {
+            storeFile file('sparkorb.jks')
+            storePassword 'sparkorb'
+            keyAlias 'sparkorb'
+            keyPassword 'sparkorb'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.sparkorb
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

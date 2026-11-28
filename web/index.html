@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>SparKorb</title>
+<style>
+:root{--bg:#0f1412;--karte:#18201c;--karte2:#202a25;--linie:#2b3731;--text:#eef3f0;--grau:#93a39a;--gruen:#22c55e;--gruen2:#16a34a;--gelb:#facc15;--rot:#ef4444}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Roboto,sans-serif;font-size:17px}
+body{padding-bottom:180px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:16px 18px 10px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--linie)}
+header h1{margin:0;font-size:24px;font-weight:800;letter-spacing:.3px}
+header h1 span{color:var(--gruen)}
+header .zahl{margin-left:auto;color:var(--grau);font-size:15px}
+main{padding:14px 14px 20px}
+.seite{display:none}.seite.an{display:block}
+#upd{display:none;margin:12px 14px 0;background:#1e3a2a;border:1px solid var(--gruen2);border-radius:14px;padding:12px 14px;align-items:center;gap:10px}
+#upd.an{display:flex}#upd span{flex:1;font-size:15px}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.knopf{background:var(--gruen2);color:#fff;font-weight:700;border-radius:12px;padding:12px 16px}
+.knopf.grau{background:var(--karte2);color:var(--text)}
+.knopf.klein{padding:8px 12px;font-size:15px}
+.knopf.breit{width:100%;display:block;margin-top:10px}
+.eingabe{display:flex;gap:8px;margin-bottom:10px}
+.eingabe input{flex:1;min-width:0;background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:13px 14px;color:var(--text);font:inherit;outline:none}
+.eingabe input:focus{border-color:var(--gruen2)}
+.eingabe .knopf{font-size:24px;padding:0 18px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;background:var(--karte);border:1px solid var(--linie);border-radius:20px;padding:7px 13px;font-size:15px;color:var(--grau)}
+.gruppe{margin-top:14px}
+.gruppe h2{font-size:14px;text-transform:uppercase;letter-spacing:1px;color:var(--grau);margin:0 4px 8px;display:flex;align-items:center;gap:8px}
+.gruppe h2 .weg{margin-left:auto;text-transform:none;letter-spacing:0;font-size:13px;color:var(--grau)}
+.zeile{display:flex;align-items:center;gap:12px;background:var(--karte);border-radius:14px;padding:6px 8px 6px 6px;margin-bottom:7px;min-height:56px}
+.haken{flex:none;width:44px;height:44px;border-radius:50%;border:2px solid var(--linie);display:flex;align-items:center;justify-content:center;font-size:22px;color:transparent}
+.zeile.fertig .haken{background:var(--gruen2);border-color:var(--gruen2);color:#fff}
+.zeile .txt{flex:1;min-width:0}
+.zeile .name{font-size:18px;overflow-wrap:anywhere}
+.zeile .menge{color:var(--gelb);font-weight:700;margin-right:6px}
+.zeile.fertig .name{text-decoration:line-through;color:var(--grau)}
+.zeile.fertig .menge{color:var(--grau)}
+.laden{flex:none;font-size:13px;font-weight:700;border-radius:8px;padding:6px 9px;background:var(--karte2);color:var(--grau);max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.leer{text-align:center;color:var(--grau);padding:40px 20px;line-height:1.6}
+.leer b{color:var(--text)}
+#mic{position:fixed;right:18px;bottom:96px;z-index:6;width:74px;height:74px;border-radius:50%;background:var(--gruen2);box-shadow:0 6px 24px rgba(22,163,74,.45);display:flex;align-items:center;justify-content:center}
+#mic svg{width:34px;height:34px;fill:#fff}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:7;background:#121a16;border-top:1px solid var(--linie);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:10px 0 12px;color:var(--grau);font-size:13px;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button .ic{font-size:22px}
+nav button.an{color:var(--gruen)}
+.markt{display:flex;align-items:center;gap:12px;background:var(--karte);border-radius:14px;padding:12px;margin-bottom:8px}
+.logo{flex:none;width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;color:#fff;text-align:center;line-height:1}
+.markt .txt{flex:1;min-width:0}
+.markt .n{font-weight:700}
+.markt .a{color:var(--grau);font-size:14px;margin-top:2px}
+.markt .d{color:var(--gelb);font-size:14px;font-weight:700;margin-top:2px}
+.hinweis{color:var(--grau);font-size:14px;line-height:1.5;margin:8px 4px}
+.feld{background:var(--karte);border-radius:14px;padding:14px;margin-bottom:10px}
+.feld label{display:block;color:var(--grau);font-size:14px;margin-bottom:8px}
+.wahl{display:flex;gap:8px;flex-wrap:wrap}
+.wahl button{background:var(--karte2);border-radius:10px;padding:9px 14px;font-weight:600}
+.wahl button.an{background:var(--gruen2);color:#fff}
+.feld input{width:100%;background:var(--karte2);border:1px solid var(--linie);border-radius:10px;padding:11px 12px;color:var(--text);font:inherit;outline:none}
+#los{display:none;margin:4px 0 6px}
+#los.an{display:block}
+#toast{position:fixed;left:16px;right:16px;bottom:184px;z-index:9;background:#26332c;border:1px solid var(--linie);color:var(--text);border-radius:14px;padding:13px 16px;font-size:16px;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+#toast.an{opacity:1;transform:none}
+#schleier{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:none;align-items:flex-end}
+#schleier.an{display:flex}
+#blatt{background:var(--karte);width:100%;border-radius:20px 20px 0 0;padding:18px 16px 26px;max-height:85vh;overflow:auto}
+#blatt h3{margin:0 0 12px;font-size:20px}
+.reihe{display:flex;gap:8px;margin-top:12px}
+.reihe .knopf{flex:1}
+.laedt{display:inline-block;width:18px;height:18px;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:dreh 1s linear infinite;vertical-align:-3px}
+@keyframes dreh{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header><h1>Spar<span>Korb</span></h1><div class="zahl" id="zahl"></div></header>
+<div id="upd"><span id="updtext"></span><button class="knopf klein" id="updgo">Laden</button><button class="knopf klein grau" id="updnein">Später</button></div>
+
+<main>
+  <section class="seite an" id="s-liste">
+    <div class="eingabe">
+      <input id="neu" placeholder="z. B. Milch, Kaffee, 2 Butter" enterkeyhint="done" autocomplete="off">
+      <button class="knopf" id="plus" aria-label="Hinzufügen">+</button>
+    </div>
+    <div class="chips" id="oft"></div>
+    <button class="knopf breit" id="los">🚗 Losfahren</button>
+    <div id="liste"></div>
+  </section>
+
+  <section class="seite" id="s-maerkte">
+    <button class="knopf breit" id="suchen" style="margin-top:0">📍 Märkte in meiner Nähe suchen</button>
+    <div class="hinweis" id="mstand"></div>
+    <div id="maerkte"></div>
+  </section>
+
+  <section class="seite" id="s-einst">
+    <div class="feld"><label>Umkreis für die Marktsuche</label><div class="wahl" id="w-umkreis"></div></div>
+    <div class="feld"><label>Höchstens so viele Läden pro Einkauf</label><div class="wahl" id="w-laeden"></div></div>
+    <div class="feld"><label>Ort, falls der Standort nicht klappt (z. B. 21493 Schwarzenbek)</label><input id="ort" placeholder="PLZ und Ort"></div>
+    <div class="feld"><label>Version</label><div id="ver"></div><button class="knopf klein grau" id="updsuchen" style="margin-top:10px">Nach Update suchen</button></div>
+    <div class="hinweis">Sprache: tippe auf das Mikrofon und sag zum Beispiel „Milch, Kaffee und zwei Butter“, „Milch hab ich“, „Nimm Kaffee wieder runter“ oder „Erledigte löschen“.<br><br>Angebotspreise aus Prospekten kommen in einer späteren Version.</div>
+  </section>
+</main>
+
+<button id="mic" aria-label="Sprechen"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
+
+<nav>
+  <button class="an" data-s="liste"><span class="ic">🛒</span>Liste</button>
+  <button data-s="maerkte"><span class="ic">📍</span>Märkte</button>
+  <button data-s="einst"><span class="ic">⚙️</span>Einstellungen</button>
+</nav>
+
+<div id="toast"></div>
+<div id="schleier"><div id="blatt"></div></div>
+
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
