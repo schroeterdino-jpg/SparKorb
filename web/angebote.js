@@ -20,7 +20,8 @@
       if (!w) return;
       if (w === haupt) {
         var g = 3;
-        if (i > 0 && /^(mit|ohne|und|auf)$/.test(tw[i - 1])) g = 1; // "Rama mit Butter" ist keine Butter
+        if (/^(mit|ohne|und|auf|aus|nach|plus)$/.test(tw[i - 1] || "") || /^(mit|ohne|aus|nach)$/.test(tw[i - 2] || "")) g = 1; // "Rama mit Butter", "aus feinster Butter"
+        else if (tw[i + 1] === "oder" || tw[i - 1] === "oder" || /sorte|z ?b\b/.test(tw.join(" "))) g = 1; // "Sorten, z. B. Salami oder Drei Käse"
         else if (tw.slice(0, i).some(function (x) { return TRAEGER.test(x); })) g = 1; // "Pinsa Salami", "Pizza Salami" ist keine Salami
         else if (istName && tw.slice(i + 1).some(function (x) { return /^[a-z]{3,}$/.test(x) && !EINHEIT.test(x); })) g = 2; // "Orange Spritz", "Butter Kekse"
         beste = Math.max(beste, g);
@@ -86,7 +87,7 @@
   }
 
   function groesser(b) { // Ausschnitt um eine Stelle herum, mindestens ein gutes Drittel der Seite breit
-    var w = Math.max(b.w + 0.1, 0.4), h = Math.max(b.h + 0.08, 0.2), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    var w = Math.max(b.w + 0.16, 0.55), h = Math.max(b.h + 0.12, 0.3), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     var x = Math.min(Math.max(0, cx - w / 2), 1 - w), y = Math.min(Math.max(0, cy - h * 0.6), 1 - h);
     return { x: Math.max(0, x), y: Math.max(0, y), w: Math.min(1, w), h: Math.min(1, h) };
   }
@@ -141,6 +142,8 @@
       var s = treffer(sache, l[0]);
       if (!s) return;
       var cx = l[1] + l[3] / 2, cy = l[2] + l[4] / 2, best = null, bw = 0;
+      // Zeile direkt darueber nennt Sorten ("Versch. Sorten, z. B.") -> nur eine Sorte, nicht das Produkt
+      if (s >= 2 && z.some(function (o) { return o !== l && o[2] < l[2] && l[2] - (o[2] + o[4]) < l[4] * 1.5 && o[1] < l[1] + l[3] && o[1] + o[3] > l[1] && /sorten|z\.\s?b\.?\s*$/i.test(o[0]); })) s = 1;
       // "Milch" auf der Packung neben "Müller Milchreis" ist keine Milch
       if (s >= 2 && anders.some(function (a) { return Math.abs((a[1] + a[3] / 2 - cx) / W) < 0.4 && Math.abs((a[2] + a[4] / 2 - cy) / H) < 0.15; })) s = 1;
       // "Milch" / "Reis" auf zwei Zeilen untereinander, und "Milchreis" steht auf der Seite
@@ -160,10 +163,10 @@
       var x1 = l[1], y1 = l[2], x2 = l[1] + l[3], y2 = l[2] + l[4];
       if (best) { x1 = Math.min(x1, best.x); y1 = Math.min(y1, best.y); x2 = Math.max(x2, best.x + best.w); y2 = Math.max(y2, best.y + best.h); }
       else { y2 = Math.min(H, y2 + H * 0.17); x2 = Math.min(W, Math.max(x2, x1 + W * 0.4)); } // Preis nicht erkannt: Ausschnitt nach unten erweitern, dort steht er meistens
-      var px = W * 0.05, py = H * 0.04;
+      var px = W * 0.09, py = H * 0.06;
       x1 = Math.max(0, x1 - px); y1 = Math.max(0, y1 - py * 2.5); x2 = Math.min(W, x2 + px); y2 = Math.min(H, y2 + py);
-      if (x2 - x1 < W * 0.34) { var c = (x1 + x2) / 2; x1 = Math.max(0, c - W * 0.17); x2 = Math.min(W, x1 + W * 0.34); }
-      if (y2 - y1 < H * 0.16) { var c2 = (y1 + y2) / 2; y1 = Math.max(0, c2 - H * 0.08); y2 = Math.min(H, y1 + H * 0.16); }
+      if (x2 - x1 < W * 0.55) { var c = (x1 + x2) / 2; x1 = Math.max(0, Math.min(W * 0.45, c - W * 0.275)); x2 = Math.min(W, x1 + W * 0.55); }
+      if (y2 - y1 < H * 0.3) { var c2 = (y1 + y2) / 2; y1 = Math.max(0, Math.min(H * 0.7, c2 - H * 0.15)); y2 = Math.min(H, y1 + H * 0.3); }
       // Name: die Zeile plus die Zeile direkt darueber/darunter, wenn sie zum selben Block gehoert
       out.push({ guete: s, name: l[0], preis: best ? best.p : null, box: { x: x1 / W, y: y1 / H, w: (x2 - x1) / W, h: (y2 - y1) / H } });
     });
