@@ -11,6 +11,7 @@
 
   // Wie gut passt ein Angebotstext zu einer Sache auf der Liste? 3 = genau, 2 = zusammengesetzt ("Vollmilch"), 1 = beginnt damit ("Milchreis"), 0 = nein
   var EINHEIT = /^(kg|g|gr|l|ml|cl|st|stk|stueck|je|ca|pro|pack|packung|beutel|dose|flasche|glas|becher|netz|schale|bund|x)$/;
+  var TRAEGER = /(pizza|pinsa|flammkuchen|baguette|brot|broetchen|sandwich|toast|wrap|burger|snack|chip|eis|joghurt|sauce|sosse|suppe|keks|riegel|schnitte|tortellini|tortelloni|ravioli|salat|aufstrich|bonbon|schokolade|lasagne|quiche|strudel|kuchen|torte)$/;
   function treffer(sache, text, istName) {
     var ws = woerter(sache).map(P.grund).filter(function (x) { return x.length >= 2; });
     if (!ws.length) return 0;
@@ -20,15 +21,16 @@
       if (w === haupt) {
         var g = 3;
         if (i > 0 && /^(mit|ohne|und|auf)$/.test(tw[i - 1])) g = 1; // "Rama mit Butter" ist keine Butter
+        else if (tw.slice(0, i).some(function (x) { return TRAEGER.test(x); })) g = 1; // "Pinsa Salami", "Pizza Salami" ist keine Salami
         else if (istName && tw.slice(i + 1).some(function (x) { return /^[a-z]{3,}$/.test(x) && !EINHEIT.test(x); })) g = 2; // "Orange Spritz", "Butter Kekse"
         beste = Math.max(beste, g);
       }
-      else if (haupt.length >= 4 && w.length > haupt.length && w.slice(-haupt.length) === haupt) beste = Math.max(beste, 2);
+      else if (haupt.length >= 4 && w.length > haupt.length && w.slice(-haupt.length) === haupt) beste = Math.max(beste, i > 0 && /^(mit|ohne|und|auf)$/.test(tw[i - 1]) || tw.slice(0, i).some(function (x) { return TRAEGER.test(x); }) ? 1 : 2);
       else if (haupt.length >= 4 && w.indexOf(haupt) === 0) beste = Math.max(beste, 1);
     });
     if (beste && ws.length > 1) { // "frische Milch": die anderen Woerter sollen moeglichst auch vorkommen
       var rest = ws.slice(0, -1).filter(function (x) { return tw.some(function (w) { return w.indexOf(x) >= 0; }); }).length;
-      if (!rest) beste = Math.min(beste, 2);
+      if (!rest) beste = Math.min(beste, 1); // "Instant Kaffee": normaler Kaffee zaehlt nicht
     }
     return beste;
   }
