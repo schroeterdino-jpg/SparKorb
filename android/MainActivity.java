@@ -214,6 +214,49 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    // ---------- Prospektbilder auf dem Handy merken (fuer Ausschnitte, auch wenn der Server zickt) ----------
+    private boolean bilderAufgeraeumt = false;
+    private java.io.File bildDatei(String url) {
+        java.io.File d = new java.io.File(getCacheDir(), "bilder");
+        if (!d.exists()) d.mkdirs();
+        if (!bilderAufgeraeumt) { // aelter als 10 Tage: weg
+            bilderAufgeraeumt = true;
+            java.io.File[] alle = d.listFiles();
+            if (alle != null) for (java.io.File x : alle) if (System.currentTimeMillis() - x.lastModified() > 10L * 24 * 3600 * 1000) x.delete();
+        }
+        return new java.io.File(d, Integer.toHexString(url.hashCode()) + "_" + url.length() + ".img");
+    }
+    private void speichernVon(String url, java.io.File f) throws Exception {
+        Exception letzter = null;
+        for (int versuch = 0; versuch < 3; versuch++) {
+            try {
+                java.net.HttpURLConnection c = verbinden(url);
+                int code = c.getResponseCode();
+                if (code != 200) throw new Exception("Bild: Server " + code);
+                java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+                try (java.io.InputStream in = c.getInputStream(); java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    byte[] b = new byte[16384]; int n;
+                    while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                }
+                if (!tmp.renameTo(f)) throw new Exception("Bild nicht gespeichert");
+                return;
+            } catch (Exception e) { letzter = e; try { Thread.sleep(800L * (versuch + 1)); } catch (InterruptedException ignored) { } }
+        }
+        throw letzter;
+    }
+    /** Bild aufs Handy holen. Antwort: {ok, pfad: "file:///..."} */
+    void bild(final String id, final String url) {
+        netz.execute(() -> {
+            try {
+                java.io.File f = bildDatei(url);
+                if (!f.exists()) speichernVon(url, f);
+                antwort(id, new JSONObject().put("ok", true).put("pfad", android.net.Uri.fromFile(f).toString()).toString());
+            } catch (Throwable t) {
+                try { antwort(id, new JSONObject().put("ok", false).put("fehler", String.valueOf(t.getMessage())).toString()); } catch (Throwable ignored) { }
+            }
+        });
+    }
+
     private void antwort(String id, String json) { js("window.skAntwort&&window.skAntwort(" + JSONObject.quote(id) + "," + json + ")"); }
 
     /** Holt eine Seite als Text. Antwort: {ok, text} oder {ok:false, fehler} */
@@ -239,11 +282,10 @@ public class MainActivity extends Activity {
     void lesen(final String id, final String url) {
         leser.execute(() -> {
             try {
-                java.net.HttpURLConnection c = verbinden(url);
-                java.io.InputStream in = c.getInputStream();
-                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(in);
-                in.close();
-                if (bmp == null) throw new Exception("Bild nicht lesbar");
+                java.io.File f = bildDatei(url);
+                if (!f.exists()) speichernVon(url, f);
+                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+                if (bmp == null) { f.delete(); throw new Exception("Bild nicht lesbar"); }
                 if (erkenner == null) erkenner = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
                 com.google.mlkit.vision.text.Text t = com.google.android.gms.tasks.Tasks.await(
                         erkenner.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)), 40, java.util.concurrent.TimeUnit.SECONDS);

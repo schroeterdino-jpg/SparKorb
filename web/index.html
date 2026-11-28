@@ -83,7 +83,8 @@ nav button.an{color:var(--gruen)}
 .crop img{position:absolute;max-width:none;display:block}
 .foto{width:120px;height:120px;object-fit:contain;background:#fff;border-radius:10px;display:block}
 .pohne{background:var(--karte);border-radius:14px;padding:12px;margin-top:16px;line-height:1.5}
-.ganz{position:relative;margin-bottom:12px}
+.ganz{position:relative;margin-bottom:12px;min-height:120px;background:#fff;border-radius:8px}
+.kaputt::after{content:"Bild konnte nicht geladen werden";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#555;font-size:14px;text-align:center}
 .ganz img{width:100%;display:block;border-radius:8px}
 .ganz .mark{position:absolute;border:3px solid var(--gelb);border-radius:6px;box-shadow:0 0 0 2000px rgba(0,0,0,.35)}
 .reihe{display:flex;gap:8px;margin-top:12px}
