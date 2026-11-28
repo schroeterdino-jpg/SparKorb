@@ -1,0 +1,195 @@
+// SparKorb: Angebote der Woche aus den Prospekten holen, durchsuchen und den guenstigsten Laden finden.
+// Penny: Angebotsliste mit Foto und Preis. Lidl und Aldi: Prospektseiten, gelesen mit der Texterkennung des Handys.
+(function (g) {
+  "use strict";
+  var P = g.SKParser || (typeof require !== "undefined" ? require("./parser.js") : null);
+
+  // ---------- Hilfen ----------
+  function heute() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function ent(s) { return String(s || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x?[0-9a-f]+;/gi, function (e) { var n = /x/i.test(e) ? parseInt(e.slice(3, -1), 16) : parseInt(e.slice(2, -1), 10); return isNaN(n) ? e : String.fromCharCode(n); }).replace(/­/g, ""); }
+  function woerter(t) { return String(t || "").split(/[^A-Za-zÄÖÜäöüß0-9]+/).filter(Boolean); }
+
+  // Wie gut passt ein Angebotstext zu einer Sache auf der Liste? 3 = genau, 2 = zusammengesetzt ("Vollmilch"), 1 = beginnt damit ("Milchreis"), 0 = nein
+  var EINHEIT = /^(kg|g|gr|l|ml|cl|st|stk|stueck|je|ca|pro|pack|packung|beutel|dose|flasche|glas|becher|netz|schale|bund|x)$/;
+  function treffer(sache, text, istName) {
+    var ws = woerter(sache).map(P.grund).filter(function (x) { return x.length >= 2; });
+    if (!ws.length) return 0;
+    var haupt = ws[ws.length - 1], beste = 0, tw = woerter(text).map(P.grund);
+    tw.forEach(function (w, i) {
+      if (!w) return;
+      if (w === haupt) {
+        var g = 3;
+        if (i > 0 && /^(mit|ohne|und|auf)$/.test(tw[i - 1])) g = 1; // "Rama mit Butter" ist keine Butter
+        else if (istName && tw.slice(i + 1).some(function (x) { return /^[a-z]{3,}$/.test(x) && !EINHEIT.test(x); })) g = 2; // "Orange Spritz", "Butter Kekse"
+        beste = Math.max(beste, g);
+      }
+      else if (haupt.length >= 4 && w.length > haupt.length && w.slice(-haupt.length) === haupt) beste = Math.max(beste, 2);
+      else if (haupt.length >= 4 && w.indexOf(haupt) === 0) beste = Math.max(beste, 1);
+    });
+    if (beste && ws.length > 1) { // "frische Milch": die anderen Woerter sollen moeglichst auch vorkommen
+      var rest = ws.slice(0, -1).filter(function (x) { return tw.some(function (w) { return w.indexOf(x) >= 0; }); }).length;
+      if (!rest) beste = Math.min(beste, 2);
+    }
+    return beste;
+  }
+
+  // ---------- Penny: Angebotsliste (schema.org) ----------
+  function pennyLesen(html, tag) {
+    tag = tag || heute();
+    var out = [], gesehen = {}, re = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g, m;
+    while ((m = re.exec(html))) {
+      var j; try { j = JSON.parse(m[1]); } catch (e) { continue; }
+      (j["@graph"] || [j]).forEach(function (gr) {
+        (gr.itemListElement || []).forEach(function (li) {
+          var it = li.item || {}, of = it.offers || {};
+          if (it["@type"] !== "Product" || !of.price) return;
+          if (of.validFrom && of.validFrom > tag) return;
+          if (of.validThrough && of.validThrough < tag) return;
+          var key = it["@id"] || it.name; if (gesehen[key]) return; gesehen[key] = 1;
+          out.push({ kette: "Penny", name: ent(it.name), info: ent(it.description || ""), preis: +of.price, bild: it.image || "", link: it.url || "",
+            bis: of.validThrough || "" });
+        });
+      });
+    }
+    return out;
+  }
+
+  // ---------- Lidl: Prospekt-Uebersicht und Prospekt ----------
+  function lidlProspekte(html, tag) {
+    tag = tag || heute();
+    var re = /\/l\/prospekte\/(aktionsprospekt-(\d\d)-(\d\d)-(\d{4})-(\d\d)-(\d\d)-(\d{4})-[a-z0-9]+)\//g, m, l = [], gesehen = {};
+    while ((m = re.exec(html))) {
+      if (gesehen[m[1]]) continue; gesehen[m[1]] = 1;
+      l.push({ id: m[1], von: m[4] + "-" + m[3] + "-" + m[2], bis: m[7] + "-" + m[6] + "-" + m[5] });
+    }
+    var jetzt = l.filter(function (p) { return p.von <= tag && p.bis >= tag; });
+    if (jetzt.length) return jetzt;
+    var bald = l.filter(function (p) { return p.von > tag; }).sort(function (a, b) { return a.von < b.von ? -1 : 1; });
+    return bald.slice(0, 1);
+  }
+  function lidlFlyer(j, prosp) {
+    var f = j.flyer || j, prod = f.products || {}, seiten = [], angebote = [];
+    (f.pages || []).forEach(function (pg) {
+      var s = { kette: "Lidl", nr: pg.number, bild: pg.zoom || pg.image, klein: pg.image || pg.zoom, w: pg.width, h: pg.height, worte: P.grund(ent(pg.keyWords || "")), bis: prosp && prosp.bis || "" };
+      seiten.push(s);
+      (pg.links || []).forEach(function (ln) {
+        if (ln.displayType !== "product" || !ln.productDetails) return;
+        var p = prod[ln.id] || prod[ln.productDetails.productId] || {};
+        if (!p.price) return;
+        angebote.push({ kette: "Lidl", name: ent(p.title || ln.title), info: "", preis: +p.price, link: p.url || "", bis: s.bis,
+          seite: { bild: s.bild, nr: s.nr, box: groesser({ x: ln.left / 100, y: ln.top / 100, w: ln.width / 100, h: ln.height / 100 }) } });
+      });
+    });
+    return { seiten: seiten, angebote: angebote };
+  }
+
+  function groesser(b) { // Ausschnitt um eine Stelle herum, mindestens ein gutes Drittel der Seite breit
+    var w = Math.max(b.w + 0.1, 0.4), h = Math.max(b.h + 0.08, 0.2), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    var x = Math.min(Math.max(0, cx - w / 2), 1 - w), y = Math.min(Math.max(0, cy - h * 0.6), 1 - h);
+    return { x: Math.max(0, x), y: Math.max(0, y), w: Math.min(1, w), h: Math.min(1, h) };
+  }
+
+  // ---------- Aldi Nord: Prospektseiten (iPaper) ----------
+  function aldiSeiten(html) {
+    var m = html.match(/https:\/\/ipaper\.ipapercms\.dk\/aldi-nord\/aldi-aktuell\/\d+\/[^\/"'\\\s]+\//);
+    if (!m) return [];
+    var basis = m[0], max = 0, re = /PageNumber=(\d+)/g, n;
+    while ((n = re.exec(html))) max = Math.max(max, +n[1]);
+    var l = [];
+    for (var i = 1; i <= max; i++) l.push({ kette: "Aldi", nr: i, bild: basis + "Image.ashx?PageNumber=" + i + "&ImageType=Zoom", klein: basis + "Image.ashx?PageNumber=" + i + "&ImageType=Normal" });
+    return l;
+  }
+
+  // ---------- Texterkennung auswerten: Preis und Ausschnitt finden ----------
+  // ocr = {w, h, z: [[text, x, y, w, h], ...]} (Zeilen mit Lage in Bildpunkten)
+  function preisAus(text) {
+    var t = String(text).replace(/\s+/g, " ").replace(/^[‘’“”'"°^*•|]+|[‘’“”'"°^*•|]+$/g, "").trim(), m;
+    if ((m = t.match(/^(?:€\s*)?(\d{1,3})\s?[.,]\s?(\d{2})\s*€?$/))) return +(m[1] + "." + m[2]);
+    if ((m = t.match(/^(\d{1,3}) (\d{2})$/))) return +(m[1] + "." + m[2]);
+    if ((m = t.match(/^(\d{1,3})[.,]-$/))) return +m[1];
+    if ((m = t.match(/^[.,-]?[.,](\d{2})$/))) return +("0." + m[1]);
+    return null;
+  }
+  function stelleSuchen(ocr, sache) {
+    var z = ocr.z || [], W = ocr.w || 1, H = ocr.h || 1, out = [];
+    var hoehen = z.map(function (l) { return l[4]; }).sort(function (a, b) { return a - b; });
+    var mittel = hoehen.length ? hoehen[Math.floor(hoehen.length / 2)] : 10;
+    // Preis-Kandidaten
+    var preise = [];
+    z.forEach(function (l) {
+      if (/=|\(|kg|100 ?g|1 ?l\b|statt|UVP/i.test(l[0])) return; // Grundpreise und Streichpreise
+      var p = preisAus(l[0]);
+      if (p === null && l[4] > mittel * 1.6) { // grosse Preisziffern, Cent hochgestellt: "119" = 1,19 / "99" = 0,99
+        var roh = String(l[0]).replace(/[‘’“”'"°^*•|\s]+/g, ""), m3;
+        if ((m3 = roh.match(/^(\d)(\d{2})$/))) p = +(m3[1] + "." + m3[2]);
+        else if ((m3 = roh.match(/^[-–.]*(\d{2})$/))) p = +("0." + m3[1]);
+      }
+      if (p !== null && p > 0 && p < 500) preise.push({ p: p, x: l[1], y: l[2], w: l[3], h: l[4] });
+    });
+    z.forEach(function (l) {
+      var s = treffer(sache, l[0]);
+      if (!s) return;
+      var cx = l[1] + l[3] / 2, cy = l[2] + l[4] / 2, best = null, bw = 0;
+      preise.forEach(function (p) {
+        var dx = (p.x + p.w / 2 - cx) / W, dy = (p.y + p.h / 2 - cy) / H;
+        var d = Math.sqrt(dx * dx + dy * dy * 0.6);
+        if (d > 0.33) return;
+        var wert = (p.h / mittel) / (d + 0.04);
+        if (wert > bw) { bw = wert; best = p; }
+      });
+      var x1 = l[1], y1 = l[2], x2 = l[1] + l[3], y2 = l[2] + l[4];
+      if (best) { x1 = Math.min(x1, best.x); y1 = Math.min(y1, best.y); x2 = Math.max(x2, best.x + best.w); y2 = Math.max(y2, best.y + best.h); }
+      else { y2 = Math.min(H, y2 + H * 0.17); x2 = Math.min(W, Math.max(x2, x1 + W * 0.4)); } // Preis nicht erkannt: Ausschnitt nach unten erweitern, dort steht er meistens
+      var px = W * 0.05, py = H * 0.04;
+      x1 = Math.max(0, x1 - px); y1 = Math.max(0, y1 - py * 2.5); x2 = Math.min(W, x2 + px); y2 = Math.min(H, y2 + py);
+      if (x2 - x1 < W * 0.34) { var c = (x1 + x2) / 2; x1 = Math.max(0, c - W * 0.17); x2 = Math.min(W, x1 + W * 0.34); }
+      if (y2 - y1 < H * 0.16) { var c2 = (y1 + y2) / 2; y1 = Math.max(0, c2 - H * 0.08); y2 = Math.min(H, y1 + H * 0.16); }
+      // Name: die Zeile plus die Zeile direkt darueber/darunter, wenn sie zum selben Block gehoert
+      out.push({ guete: s, name: l[0], preis: best ? best.p : null, box: { x: x1 / W, y: y1 / H, w: (x2 - x1) / W, h: (y2 - y1) / H } });
+    });
+    // Doppelte (gleiche Stelle) zusammenfassen
+    var rein = [];
+    out.sort(function (a, b) { return b.guete - a.guete || (b.preis !== null) - (a.preis !== null); }).forEach(function (o) {
+      if (!rein.some(function (r) { return Math.abs(r.box.x - o.box.x) < 0.1 && Math.abs(r.box.y - o.box.y) < 0.08; })) rein.push(o);
+    });
+    return rein;
+  }
+
+  // ---------- Einkaufsplan: welche Sache in welchem Laden ----------
+  // sachen: [{id, name}], angebote: {id: [{kette, preis, guete, ...}]}, erlaubt: [Ketten mit Markt in der Naehe], max: hoechstens so viele Laeden
+  function plan(sachen, angebote, erlaubt, max) {
+    // Nur die am besten passenden Angebote zaehlen ("Haltbare Milch" schlaegt "Buttermilch")
+    var stufe = {};
+    sachen.forEach(function (s) { stufe[s.id] = 0; (angebote[s.id] || []).forEach(function (a) { if (erlaubt.indexOf(a.kette) >= 0) stufe[s.id] = Math.max(stufe[s.id], a.guete); }); });
+    function bestes(s, auswahl) {
+      var b = null, ohnePreis = null;
+      (angebote[s.id] || []).forEach(function (a) {
+        if (a.guete < 2 || a.guete !== stufe[s.id] || auswahl.indexOf(a.kette) < 0) return;
+        if (a.preis == null) { if (!ohnePreis) ohnePreis = a; return; }
+        if (!b || a.preis < b.preis) b = a;
+      });
+      return b || ohnePreis; // Preis nicht erkannt: trotzdem zeigen, Preis steht im Ausschnitt
+    }
+    var ketten = [];
+    sachen.forEach(function (s) { (angebote[s.id] || []).forEach(function (a) { if (a.guete >= 2 && a.guete === stufe[s.id] && erlaubt.indexOf(a.kette) >= 0 && ketten.indexOf(a.kette) < 0) ketten.push(a.kette); }); });
+    var kombis = [[]];
+    ketten.forEach(function (k) { kombis = kombis.concat(kombis.map(function (c) { return c.concat([k]); })); });
+    kombis = kombis.filter(function (c) { return c.length && c.length <= max; });
+    var best = null;
+    kombis.forEach(function (c) {
+      var n = 0, summe = 0;
+      sachen.forEach(function (s) { var b = bestes(s, c); if (b) { n++; summe += b.preis == null ? 0 : b.preis; } });
+      if (!best || n > best.n || (n === best.n && (summe < best.summe - 0.001 || (Math.abs(summe - best.summe) < 0.001 && c.length < best.c.length)))) best = { c: c, n: n, summe: summe };
+    });
+    var laeden = {}, ohne = [];
+    sachen.forEach(function (s) {
+      var b = best ? bestes(s, best.c) : null;
+      if (b) (laeden[b.kette] = laeden[b.kette] || []).push({ sache: s, angebot: b });
+      else ohne.push(s);
+    });
+    return { laeden: laeden, ohne: ohne, summe: best ? Math.round(best.summe * 100) / 100 : 0, unvollstaendig: Object.keys(laeden).some(function (k) { return laeden[k].some(function (e) { return e.angebot.preis == null; }); }) };
+  }
+
+  var api = { treffer: treffer, pennyLesen: pennyLesen, lidlProspekte: lidlProspekte, lidlFlyer: lidlFlyer, aldiSeiten: aldiSeiten, preisAus: preisAus, stelleSuchen: stelleSuchen, plan: plan, heute: heute };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else g.SKAngebote = api;
+})(this);

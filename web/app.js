@@ -16,7 +16,6 @@
     { n: "Konsum", re: /konsum/i, f: "#00843d" }, { n: "Nah & Gut", re: /nah ?& ?gut|nah und gut/i, f: "#e30613" },
     { n: "dm", re: /^dm\b|dm-drogerie/i, f: "#002878" }, { n: "Rossmann", re: /rossmann/i, f: "#c3002d" }
   ];
-  var LADEN_WAHL = ["Aldi", "Lidl", "Penny", "Netto", "Edeka", "Rewe", "Kaufland", "Norma"];
 
   // ---------- Speichern ----------
   function laden(k, std) {
@@ -28,7 +27,8 @@
   }
   var liste = laden("liste", []);
   var verlauf = laden("verlauf", {}); // name -> {n: Anzahl, laden}
-  var einst = laden("einst", { umkreis: 5, laeden: 2, ort: "" });
+  var einst = laden("einst", { umkreis: 20, laeden: 2, ort: "" });
+  if (!einst.v2) { einst.umkreis = 20; einst.v2 = 1; speichern("einst", einst); } // Version 2: bis 20 km
   var maerkte = laden("maerkte", { pos: null, zeit: 0, liste: [] });
   function sichern() { speichern("liste", liste); speichern("verlauf", verlauf); }
 
@@ -58,11 +58,10 @@
           namen.push(da.name + " (schon drauf)");
         } else {
           if (da) liste.splice(liste.indexOf(da), 1);
-          var v = verlauf[SKParser.grund(s.name)];
-          liste.push({ id: neueId(), name: s.name, menge: s.menge, einheit: s.einheit, laden: v && v.laden || "", erledigt: false });
+          liste.push({ id: neueId(), name: s.name, menge: s.menge, einheit: s.einheit, erledigt: false });
           namen.push((mengeText(s) ? mengeText(s) + " " : "") + s.name);
         }
-        var g = SKParser.grund(s.name); verlauf[g] = verlauf[g] || { n: 0, name: s.name, laden: "" }; verlauf[g].n++; verlauf[g].name = s.name;
+        var g = SKParser.grund(s.name); verlauf[g] = verlauf[g] || { n: 0, name: s.name }; verlauf[g].n++; verlauf[g].name = s.name;
       }
     });
     sichern(); zeichnen();
@@ -76,12 +75,7 @@
     $("zahl").textContent = liste.length ? offen.length + " offen" : "";
     var h = "";
     if (!liste.length) h = '<div class="leer">Die Liste ist leer.<br>Tippe oben etwas ein oder tippe auf das <b>Mikrofon</b> und sag zum Beispiel<br><b>„Milch, Kaffee und zwei Butter“</b>.</div>';
-    var gruppen = {}, folge = [];
-    offen.forEach(function (x) { var k = x.laden || ""; if (!gruppen[k]) { gruppen[k] = []; folge.push(k); } gruppen[k].push(x); });
-    folge.sort(function (a, b) { return (a === "") - (b === "") || a.localeCompare(b); });
-    folge.forEach(function (k) {
-      h += '<div class="gruppe"><h2>' + (k ? esc(k) : (folge.length > 1 ? "Noch kein Laden" : "Einkaufsliste")) + "</h2>" + gruppen[k].map(zeile).join("") + "</div>";
-    });
+    if (offen.length) h += '<div class="gruppe"><h2>Einkaufsliste</h2>' + offen.map(zeile).join("") + "</div>";
     if (fertig.length) h += '<div class="gruppe"><h2>Erledigt <button class="weg" data-aufraeumen>Erledigte löschen</button></h2>' + fertig.map(zeile).join("") + "</div>";
     $("liste").innerHTML = h;
     // Oft gekauft (nicht schon offen auf der Liste)
@@ -89,14 +83,12 @@
       .sort(function (a, b) { return b.n - a.n; }).slice(0, 10);
     $("oft").innerHTML = oft.map(function (v) { return '<button class="chip" data-oft="' + esc(v.name) + '">+ ' + esc(v.name) + "</button>"; }).join("");
     $("oft").style.display = oft.length ? "flex" : "none";
-    var laeden = folge.filter(Boolean);
-    $("los").classList.toggle("an", laeden.length > 0);
-    $("los").textContent = laeden.length > 1 ? "🚗 Losfahren: " + laeden.join(" → ") : laeden.length ? "🚗 Zu " + laeden[0] + " fahren" : "";
+    $("los").classList.toggle("an", offen.length > 0);
   }
   function zeile(x) {
     var m = mengeText(x);
     return '<div class="zeile' + (x.erledigt ? " fertig" : "") + '" data-id="' + x.id + '"><button class="haken" data-haken>✓</button><div class="txt" data-bearb><div class="name">' +
-      (m ? '<span class="menge">' + esc(m) + "</span>" : "") + esc(x.name) + '</div></div><button class="laden" data-ladenwahl>' + esc(x.laden || "Laden?") + "</button></div>";
+      (m ? '<span class="menge">' + esc(m) + "</span>" : "") + esc(x.name) + "</div></div></div>";
   }
 
   $("liste").addEventListener("click", function (e) {
@@ -104,7 +96,6 @@
     var z = e.target.closest(".zeile"); if (!z) return;
     var x = liste.filter(function (i) { return i.id === z.dataset.id; })[0]; if (!x) return;
     if (e.target.closest("[data-haken]")) { x.erledigt = !x.erledigt; sichern(); zeichnen(); }
-    else if (e.target.closest("[data-ladenwahl]")) ladenWaehlen(x);
     else if (e.target.closest("[data-bearb]")) bearbeiten(x);
   });
   $("oft").addEventListener("click", function (e) { var b = e.target.closest("[data-oft]"); if (b) ausfuehren(b.dataset.oft); });
@@ -121,20 +112,6 @@
   function fragen(titel, text, ja, wennJa) {
     blatt("<h3>" + esc(titel) + '</h3><div class="hinweis">' + esc(text) + '</div><div class="reihe"><button class="knopf grau" id="b-nein">Abbrechen</button><button class="knopf" id="b-ja" style="background:var(--rot)">' + esc(ja) + "</button></div>");
     $("b-nein").onclick = zu; $("b-ja").onclick = function () { zu(); wennJa(); };
-  }
-  function ladenWaehlen(x) {
-    var nah = naechsteJeKette(), alle = LADEN_WAHL.slice();
-    Object.keys(nah).forEach(function (k) { if (alle.indexOf(k) < 0) alle.push(k); });
-    blatt("<h3>Wo kaufst du " + esc(x.name) + '?</h3><div class="wahl" id="b-laeden">' + alle.map(function (n) {
-      return '<button data-l="' + esc(n) + '"' + (x.laden === n ? ' class="an"' : "") + ">" + esc(n) + (nah[n] ? " · " + zahlText(Math.round(nah[n].dist * 10) / 10) + " km" : "") + "</button>";
-    }).join("") + '<button data-l="">Egal</button></div>');
-    $("b-laeden").onclick = function (e) {
-      var b = e.target.closest("[data-l]"); if (!b) return;
-      x.laden = b.dataset.l; var g = SKParser.grund(x.name); if (verlauf[g]) verlauf[g].laden = x.laden;
-      sichern(); zu(); zeichnen();
-      var zahl = {}; liste.forEach(function (i) { if (!i.erledigt && i.laden) zahl[i.laden] = 1; });
-      if (Object.keys(zahl).length > einst.laeden) toast("Achtung: Das sind jetzt " + Object.keys(zahl).length + " Läden (eingestellt: höchstens " + einst.laeden + ")");
-    };
   }
   function bearbeiten(x) {
     blatt("<h3>Ändern</h3>" +
@@ -172,15 +149,18 @@
   function naechsteJeKette() {
     var m = {}; (maerkte.liste || []).forEach(function (x) { if (x.kette && (!m[x.kette] || x.dist < m[x.kette].dist)) m[x.kette] = x; }); return m;
   }
-  var sucheLaeuft = false, nachSuche = null;
-  function suchen(dann) {
-    if (sucheLaeuft) return; sucheLaeuft = true; nachSuche = dann || null;
+  var sucheLaeuft = false, nachSuche = null, nachFehler = null;
+  function suchen(dann, fehler) {
+    if (sucheLaeuft) return; sucheLaeuft = true; nachSuche = dann || null; nachFehler = fehler || null;
     $("suchen").innerHTML = '<span class="laedt"></span> Suche läuft …'; $("mstand").textContent = "Standort wird bestimmt …";
     if (APP) APP.standort();
     else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(function (p) { window.skStandort({ lat: p.coords.latitude, lon: p.coords.longitude }); }, function () { window.skStandort(null, "Standort nicht erlaubt"); }, { timeout: 15000 });
     else window.skStandort(null, "Kein Standort");
   }
-  function sucheEnde(text) { sucheLaeuft = false; $("suchen").textContent = "📍 Märkte in meiner Nähe suchen"; $("mstand").textContent = text || ""; }
+  function sucheEnde(text, gut) {
+    sucheLaeuft = false; $("suchen").textContent = "📍 Märkte in meiner Nähe suchen"; $("mstand").textContent = text || "";
+    if (!gut && nachFehler) { var f = nachFehler; nachFehler = null; nachSuche = null; f(text); }
+  }
   window.skStandort = function (pos, fehler) {
     if (pos) return marktSuche(pos, "deinem Standort");
     if (einst.ort) {
@@ -211,8 +191,9 @@
           adresse: [((t["addr:street"] || "") + " " + (t["addr:housenumber"] || "")).trim(), t["addr:city"] || ""].filter(Boolean).join(", "),
           dist: abstand(pos, { lat: lat, lon: lon }) };
       }).filter(Boolean).sort(function (a, b) { return a.dist - b.dist; });
-      maerkte = { pos: pos, zeit: Date.now(), liste: l.slice(0, 60) }; speichern("maerkte", maerkte);
-      sucheEnde(l.length ? l.length + " Märkte gefunden (rund um " + wo + ")" : "Keine Märkte im Umkreis von " + einst.umkreis + " km gefunden. Stell in den Einstellungen einen größeren Umkreis ein.");
+      maerkte = { pos: pos, zeit: Date.now(), umkreis: einst.umkreis, liste: l.slice(0, 80) }; speichern("maerkte", maerkte);
+      nachFehler = null;
+      sucheEnde(l.length ? l.length + " Märkte gefunden (rund um " + wo + ")" : "Keine Märkte im Umkreis von " + einst.umkreis + " km gefunden. Stell in den Einstellungen einen größeren Umkreis ein.", true);
       maerkteZeichnen();
       var f = nachSuche; nachSuche = null; if (f) f();
     }).catch(function (e) { sucheEnde("Die Kartendaten sind gerade nicht erreichbar. Bitte gleich noch einmal versuchen."); nachSuche = null; });
@@ -237,33 +218,165 @@
     if (APP) { var r = APP.navigation(JSON.stringify({ lat: x.lat, lon: x.lon, name: x.name })); if (r !== "ok") toast("Navigation ging nicht: " + r); }
     else window.open("https://www.google.com/maps/dir/?api=1&destination=" + x.lat + "," + x.lon, "_blank");
   }
-  // Losfahren: Route ueber den naechsten Markt jeder Kette, die auf der Liste vorkommt
-  $("los").addEventListener("click", function () {
-    var namen = []; liste.forEach(function (x) { if (!x.erledigt && x.laden && namen.indexOf(x.laden) < 0) namen.push(x.laden); });
-    if (!namen.length) return;
-    var frisch = maerkte.zeit && Date.now() - maerkte.zeit < 6 * 3600 * 1000;
-    if (!frisch) { toast("Ich suche erst die Märkte in deiner Nähe …"); return suchen(starten); }
-    starten();
-    function starten() {
-      var nah = naechsteJeKette(), ziele = [], fehlt = [];
-      namen.forEach(function (n) { if (nah[n]) ziele.push(nah[n]); else fehlt.push(n); });
-      if (!ziele.length) return toast("Kein " + namen.join(" oder ") + " im Umkreis von " + einst.umkreis + " km gefunden");
-      // Reihenfolge: immer zum naechstgelegenen noch offenen Markt
-      var pos = maerkte.pos, route = [];
-      while (ziele.length) { ziele.sort(function (a, b) { return abstand(pos, a) - abstand(pos, b); }); var z = ziele.shift(); route.push(z); pos = z; }
-      if (fehlt.length) toast("Nicht in der Nähe gefunden: " + fehlt.join(", "));
-      if (route.length === 1) return navi(route[0]);
-      if (APP) { var r = APP.navigation(JSON.stringify({ ziele: route.map(function (z) { return { lat: z.lat, lon: z.lon }; }) })); if (r !== "ok") toast("Navigation ging nicht: " + r); }
-      else window.open("https://www.google.com/maps/dir/?api=1&destination=" + route[route.length - 1].lat + "," + route[route.length - 1].lon, "_blank");
+  // ---------- Los: Prospekte durchblaettern und Einkaufsplan ----------
+  var AW = window.SKAngebote, PROSPEKT_KETTEN = ["Aldi", "Lidl", "Penny"];
+  var QUELLE = { penny: "https://www.penny.de/angebote", lidl: "https://www.lidl.de/c/online-prospekte/s10005610", aldi: "https://www.aldi-nord.de/prospekte/aldi-aktuell.html",
+    lidlApi: "https://endpoints.leaflets.schwarz/v4/flyer?region_id=0&region_code=0&flyer_identifier=" };
+  var rufNr = 0, warten = {};
+  window.skAntwort = function (id, r) { var f = warten[id]; delete warten[id]; if (f) f(r); };
+  function bruecke(art, url, sek) {
+    return new Promise(function (ok, nein) {
+      var id = "r" + (++rufNr), t = setTimeout(function () { delete warten[id]; nein(new Error("Zeit abgelaufen")); }, (sek || 45) * 1000);
+      warten[id] = function (r) { clearTimeout(t); if (r && r.ok) ok(r); else nein(new Error(r && r.fehler || "Fehler")); };
+      APP[art](id, url);
+    });
+  }
+  function holen(url) { return bruecke("holen", url, 30).then(function (r) { return r.text; }); }
+
+  // Prospekte einmal am Tag neu holen
+  function prospekte(erlaubt) {
+    var tag = AW.heute(), c = laden("prosp", null);
+    if (c && c.tag === tag && !c.fehler.length) return Promise.resolve(c);
+    var e = { tag: tag, penny: [], lidl: { seiten: [], angebote: [] }, aldi: [], fehler: [] };
+    var los = [];
+    if (erlaubt.indexOf("Penny") >= 0) los.push(holen(QUELLE.penny).then(function (h) { e.penny = AW.pennyLesen(h, tag); if (!e.penny.length) throw 0; }).catch(function () { e.fehler.push("Penny"); }));
+    if (erlaubt.indexOf("Aldi") >= 0) los.push(holen(QUELLE.aldi).then(function (h) { e.aldi = AW.aldiSeiten(h); if (!e.aldi.length) throw 0; }).catch(function () { e.fehler.push("Aldi"); }));
+    if (erlaubt.indexOf("Lidl") >= 0) los.push(holen(QUELLE.lidl).then(function (h) {
+      return Promise.all(AW.lidlProspekte(h, tag).slice(0, 4).map(function (p) {
+        return holen(QUELLE.lidlApi + encodeURIComponent(p.id)).then(function (t) {
+          var f = AW.lidlFlyer(JSON.parse(t), p); e.lidl.seiten = e.lidl.seiten.concat(f.seiten); e.lidl.angebote = e.lidl.angebote.concat(f.angebote);
+        }).catch(function () {});
+      }));
+    }).then(function () { if (!e.lidl.seiten.length) throw 0; }).catch(function () { e.fehler.push("Lidl"); }));
+    return Promise.all(los).then(function () { speichern("prosp", e); return e; });
+  }
+
+  // Texterkennung, pro Bild gemerkt (Prospekte gelten eine Woche)
+  var ocrSpeicher = laden("ocr", {});
+  function lesen(url) {
+    if (ocrSpeicher[url]) return Promise.resolve(ocrSpeicher[url]);
+    return bruecke("lesen", url, 60).then(function (r) { var o = { w: r.w, h: r.h, z: r.z }; ocrSpeicher[url] = o; return o; });
+  }
+  function ocrAufraeumen(p) {
+    var gueltig = {}; p.aldi.concat(p.lidl.seiten).forEach(function (s) { gueltig[s.bild] = 1; });
+    Object.keys(ocrSpeicher).forEach(function (k) { if (!gueltig[k]) delete ocrSpeicher[k]; });
+    speichern("ocr", ocrSpeicher);
+  }
+
+  var losLaeuft = false;
+  function stand(t, unten) { $("plan").innerHTML = '<div class="leer"><span class="laedt"></span><br>' + esc(t) + (unten ? '<br><small>' + esc(unten) + "</small>" : "") + "</div>"; }
+  function losFehler(t) { losLaeuft = false; $("plan").innerHTML = '<div class="leer">' + esc(t) + '<br><br><button class="knopf" id="nochmal">Nochmal versuchen</button></div>'; $("nochmal").onclick = losGehen; }
+
+  function losGehen() {
+    if (losLaeuft) return zeige("plan");
+    var sachen = liste.filter(function (x) { return !x.erledigt; });
+    if (!sachen.length) return toast("Die Liste ist leer");
+    if (!APP) return toast("Die Prospekte gibt es nur in der App");
+    losLaeuft = true; zeige("plan"); stand("Suche Märkte in deiner Nähe …");
+    var frisch = maerkte.zeit && Date.now() - maerkte.zeit < 3 * 3600 * 1000 && maerkte.umkreis === einst.umkreis && (maerkte.liste || []).length;
+    if (frisch) losWeiter(sachen); else suchen(function () { losWeiter(sachen); }, losFehler);
+  }
+
+  function losWeiter(sachen) {
+    var nah = naechsteJeKette(), erlaubt = PROSPEKT_KETTEN.filter(function (k) { return nah[k]; });
+    if (!erlaubt.length) return losFehler("Im Umkreis von " + einst.umkreis + " km gibt es kein Aldi, Lidl oder Penny.");
+    stand("Hole die Prospekte von " + erlaubt.join(", ") + " …");
+    var p, angebote = {};
+    sachen.forEach(function (s) { angebote[s.id] = []; });
+    function dazu(s, a) { if (a.guete >= 2) angebote[s.id].push(a); }
+    prospekte(erlaubt).then(function (x) {
+      p = x;
+      // Penny und Lidl-Produkte: Name vergleichen
+      p.penny.concat(p.lidl.angebote).forEach(function (a) {
+        if (a.kette === "Lidl" && a.seite) { var sw = p.lidl.seiten.filter(function (q) { return q.bild === a.seite.bild; })[0]; if (sw) { a.seite.w = sw.w; a.seite.h = sw.h; } }
+        sachen.forEach(function (s) { var g = AW.treffer(s.name, a.name, true); if (g) dazu(s, Object.assign({}, a, { guete: g })); });
+      });
+      // Seiten zum Lesen: Lidl nur passende Seiten (Stichworte), Aldi alle
+      var seiten = [];
+      p.lidl.seiten.forEach(function (q) { if (sachen.some(function (s) { return q.worte.indexOf(SKParser.grund(s.name.split(" ").pop())) >= 0; })) seiten.push(q); });
+      seiten = seiten.concat(p.aldi);
+      var neu = seiten.filter(function (q) { return !ocrSpeicher[q.bild]; }).length, i = 0;
+      function naechste() {
+        if (i >= seiten.length) return Promise.resolve();
+        var q = seiten[i++];
+        stand("Blättere im " + q.kette + "-Prospekt: Seite " + q.nr + " (" + i + " von " + seiten.length + ")",
+          neu > 5 ? "Beim ersten Mal pro Woche dauert das etwas, danach geht es schnell." : "");
+        return lesen(q.bild).then(function (o) {
+          sachen.forEach(function (s) {
+            AW.stelleSuchen(o, s.name).forEach(function (t) {
+              dazu(s, { kette: q.kette, name: t.name, preis: t.preis, guete: t.guete, bis: q.bis || "", seite: { bild: q.bild, nr: q.nr, box: t.box, w: o.w, h: o.h } });
+            });
+          });
+        }).catch(function () {}).then(naechste);
+      }
+      return naechste();
+    }).then(function () {
+      ocrAufraeumen(p);
+      var r = AW.plan(sachen, angebote, erlaubt, einst.laeden);
+      losLaeuft = false;
+      planZeigen(r, p.fehler, nah);
+    }).catch(function (e) { losFehler("Das hat nicht geklappt: " + (e && e.message || e)); });
+  }
+
+  var letzterPlan = null;
+  function preisText(x) { return x == null ? "" : x.toFixed(2).replace(".", ",") + " €"; }
+  function ausschnitt(a, nr) {
+    if (!a.seite) return a.bild ? '<img class="foto" src="' + esc(a.bild) + '" alt="">' : "";
+    var b = a.seite.box, W = a.seite.w || 1000, H = a.seite.h || 1400;
+    return '<div class="crop" data-seite="' + nr + '" style="aspect-ratio:' + (b.w * W / (b.h * H)).toFixed(3) + '"><img src="' + esc(a.seite.bild) + '" style="width:' + (100 / b.w).toFixed(2) + "%;left:" + (-b.x / b.w * 100).toFixed(2) + "%;top:" + (-b.y / b.h * 100).toFixed(2) + '%" alt="" loading="lazy"></div>';
+  }
+  function reihenfolge(ketten, nah) {
+    var pos = maerkte.pos, rest = ketten.slice(), out = [];
+    while (rest.length) {
+      rest.sort(function (a, b) { return abstand(pos, nah[a]) - abstand(pos, nah[b]); });
+      var k = rest.shift(); out.push(k); pos = nah[k];
     }
+    return out;
+  }
+  function planZeigen(r, fehler, nah) {
+    var ketten = reihenfolge(Object.keys(r.laeden), nah), alle = [];
+    letzterPlan = { ketten: ketten, nah: nah, eintraege: alle };
+    var h = '<h2 class="ptitel">Dein Einkaufsplan</h2>';
+    if (ketten.length) {
+      h += '<div class="psumme">' + ketten.length + (ketten.length > 1 ? " Läden" : " Laden") + (r.summe ? " · zusammen " + (r.unvollstaendig ? "mindestens " : "ca. ") + preisText(r.summe) : "") + "</div>";
+      h += '<button class="knopf breit" id="route">🚗 Route starten: ' + esc(ketten.join(" → ")) + "</button>";
+    }
+    ketten.forEach(function (k) {
+      var m = nah[k];
+      h += '<div class="pladen"><div class="markt">' + logo(m) + '<div class="txt"><div class="n">' + esc(k) + '</div><div class="a">' + esc(m.adresse || m.name) + '</div><div class="d">' +
+        zahlText(Math.round(m.dist * 10) / 10) + ' km</div></div><button class="knopf klein" data-phin="' + esc(k) + '">Hin</button></div>';
+      r.laeden[k].forEach(function (e) {
+        var a = e.angebot, nr = alle.length; alle.push(a);
+        h += '<div class="pk"><div class="pkopf"><b>' + esc(e.sache.name) + '</b><span class="ppreis">' + (a.preis != null ? preisText(a.preis) : "Preis im Bild") + "</span></div>" +
+          '<div class="pname">' + esc(a.name) + (a.seite ? " · Seite " + a.seite.nr : "") + "</div>" + ausschnitt(a, nr) + "</div>";
+      });
+      h += "</div>";
+    });
+    if (r.ohne.length) h += '<div class="pohne"><b>Kein Angebot diese Woche:</b><br>' + r.ohne.map(function (s) { return esc(s.name); }).join(", ") + "<br><small>Kauf das einfach in einem der Läden mit.</small></div>";
+    if (fehler && fehler.length) h += '<div class="hinweis">Nicht erreichbar: ' + esc(fehler.join(", ")) + ". Diese Prospekte fehlen im Plan.</div>";
+    h += '<div class="hinweis">Norma, Netto, Kaufland, Rewe und Edeka kommen in einer späteren Version.</div>';
+    $("plan").innerHTML = h;
+    if ($("route")) $("route").onclick = function () {
+      var z = ketten.map(function (k) { return { lat: nah[k].lat, lon: nah[k].lon, name: k }; });
+      if (z.length === 1) return navi(nah[ketten[0]]);
+      var res = APP.navigation(JSON.stringify({ ziele: z })); if (res !== "ok") toast("Navigation ging nicht: " + res);
+    };
+  }
+  $("plan").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-phin]"); if (b && letzterPlan) return navi(letzterPlan.nah[b.dataset.phin]);
+    var c = e.target.closest("[data-seite]"); if (!c || !letzterPlan) return;
+    var a = letzterPlan.eintraege[+c.dataset.seite], x = a.seite.box;
+    blatt("<h3>" + esc(a.kette) + "-Prospekt, Seite " + a.seite.nr + '</h3><div class="ganz"><img src="' + esc(a.seite.bild) + '" alt=""><div class="mark" style="left:' + x.x * 100 + "%;top:" + x.y * 100 + "%;width:" + x.w * 100 + "%;height:" + x.h * 100 + '%"></div></div><button class="knopf breit grau" id="b-zu">Schließen</button>');
+    $("b-zu").onclick = zu;
   });
+  $("los").addEventListener("click", losGehen);
 
   // ---------- Einstellungen ----------
   function wahl(id, werte, schl, endung) {
     $(id).innerHTML = werte.map(function (w) { return '<button data-w="' + w + '"' + (einst[schl] === w ? ' class="an"' : "") + ">" + w + endung + "</button>"; }).join("");
     $(id).onclick = function (e) { var b = e.target.closest("[data-w]"); if (!b) return; einst[schl] = +b.dataset.w; speichern("einst", einst); wahl(id, werte, schl, endung); };
   }
-  wahl("w-umkreis", [2, 5, 10, 20], "umkreis", " km");
+  wahl("w-umkreis", [5, 10, 15, 20], "umkreis", " km");
   wahl("w-laeden", [1, 2, 3], "laeden", "");
   $("ort").value = einst.ort || "";
   $("ort").addEventListener("change", function () { einst.ort = $("ort").value.trim(); speichern("einst", einst); });

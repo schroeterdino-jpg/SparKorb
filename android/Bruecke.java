@@ -78,4 +78,12 @@ public class Bruecke {
 
     @JavascriptInterface
     public void beenden() { a.beenden(); }
+
+    /** Seite aus dem Internet holen (Prospekte). Antwort kommt per window.skAntwort(id, {...}) */
+    @JavascriptInterface
+    public void holen(String id, String url) { if (url != null && url.startsWith("https://")) a.holen(id, url); }
+
+    /** Prospektseite mit der Texterkennung lesen. Antwort per window.skAntwort(id, {...}) */
+    @JavascriptInterface
+    public void lesen(String id, String url) { if (url != null && url.startsWith("https://")) a.lesen(id, url); }
 }
