@@ -151,7 +151,8 @@
   }
   var sucheLaeuft = false, nachSuche = null, nachFehler = null;
   function suchen(dann, fehler) {
-    if (sucheLaeuft) return; sucheLaeuft = true; nachSuche = dann || null; nachFehler = fehler || null;
+    nachSuche = dann || null; nachFehler = fehler || null;
+    if (sucheLaeuft) return; sucheLaeuft = true;
     $("suchen").innerHTML = '<span class="laedt"></span> Suche läuft …'; $("mstand").textContent = "Standort wird bestimmt …";
     if (APP) APP.standort();
     else if (navigator.geolocation) navigator.geolocation.getCurrentPosition(function (p) { window.skStandort({ lat: p.coords.latitude, lon: p.coords.longitude }); }, function () { window.skStandort(null, "Standort nicht erlaubt"); }, { timeout: 15000 });
@@ -163,6 +164,7 @@
   }
   window.skStandort = function (pos, fehler) {
     if (pos) return marktSuche(pos, "deinem Standort");
+    if (losLaeuft) stand("Standort nicht gefunden, ich nehme deinen Ort …");
     if (einst.ort) {
       $("mstand").textContent = fehler + ". Ich nehme deinen Ort " + einst.ort + " …";
       fetch("https://nominatim.openstreetmap.org/search?format=json&countrycodes=de&limit=1&q=" + encodeURIComponent(einst.ort))
@@ -173,11 +175,15 @@
     }
     sucheEnde((fehler || "Standort nicht gefunden") + ". Schalte den Standort ein oder trag in den Einstellungen deinen Ort ein.");
   };
+  // Kartendienste: jeder hat 20 Sekunden, sonst kommt der naechste dran
   function overpass(q, nr) {
-    var server = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
-    return fetch(server[nr], { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q) })
-      .then(function (r) { if (!r.ok) throw new Error("Server " + r.status); return r.json(); })
-      .catch(function (e) { if (nr + 1 < server.length) return overpass(q, nr + 1); throw e; });
+    var server = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+    var ab = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ab) ab.abort(); }, 20000);
+    if (nr) $("mstand").textContent = "Kartendienst " + (nr + 1) + " von " + server.length + " wird gefragt …";
+    if (losLaeuft) stand(nr ? "Suche Märkte … (Kartendienst " + (nr + 1) + " von " + server.length + ")" : "Suche Märkte im Umkreis von " + einst.umkreis + " km …");
+    return fetch(server[nr], { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "data=" + encodeURIComponent(q), signal: ab ? ab.signal : undefined })
+      .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error("Server " + r.status); return r.json(); })
+      .catch(function (e) { clearTimeout(t); if (nr + 1 < server.length) return overpass(q, nr + 1); throw e; });
   }
   function marktSuche(pos, wo) {
     $("mstand").textContent = "Suche Märkte im Umkreis von " + einst.umkreis + " km …";
@@ -272,7 +278,7 @@
     var sachen = liste.filter(function (x) { return !x.erledigt; });
     if (!sachen.length) return toast("Die Liste ist leer");
     if (!APP) return toast("Die Prospekte gibt es nur in der App");
-    losLaeuft = true; zeige("plan"); stand("Suche Märkte in deiner Nähe …");
+    losLaeuft = true; zeige("plan"); stand("Bestimme deinen Standort …");
     var frisch = maerkte.zeit && Date.now() - maerkte.zeit < 3 * 3600 * 1000 && maerkte.umkreis === einst.umkreis && (maerkte.liste || []).length;
     if (frisch) losWeiter(sachen); else suchen(function () { losWeiter(sachen); }, losFehler);
   }
@@ -295,10 +301,12 @@
       var seiten = [];
       p.lidl.seiten.forEach(function (q) { if (sachen.some(function (s) { return q.worte.indexOf(SKParser.grund(s.name.split(" ").pop())) >= 0; })) seiten.push(q); });
       seiten = seiten.concat(p.aldi);
+      var fehlLesen = {};
       var neu = seiten.filter(function (q) { return !ocrSpeicher[q.bild]; }).length, i = 0;
       function naechste() {
         if (i >= seiten.length) return Promise.resolve();
         var q = seiten[i++];
+        if (fehlLesen[q.kette] >= 3) return naechste(); // Texterkennung klappt bei dieser Kette nicht: nicht ewig weiterprobieren
         stand("Blättere im " + q.kette + "-Prospekt: Seite " + q.nr + " (" + i + " von " + seiten.length + ")",
           neu > 5 ? "Beim ersten Mal pro Woche dauert das etwas, danach geht es schnell." : "");
         return lesen(q.bild).then(function (o) {
@@ -307,7 +315,8 @@
               dazu(s, { kette: q.kette, name: t.name, preis: t.preis, guete: t.guete, bis: q.bis || "", seite: { bild: q.bild, nr: q.nr, box: t.box, w: o.w, h: o.h } });
             });
           });
-        }).catch(function () {}).then(naechste);
+          fehlLesen[q.kette] = 0;
+        }).catch(function () { fehlLesen[q.kette] = (fehlLesen[q.kette] || 0) + 1; if (fehlLesen[q.kette] >= 3) p.fehler.push(q.kette + " (Seiten nicht lesbar)"); }).then(naechste);
       }
       return naechste();
     }).then(function () {
