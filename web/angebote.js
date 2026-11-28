@@ -14,7 +14,7 @@
   function treffer(sache, text, istName) {
     var ws = woerter(sache).map(P.grund).filter(function (x) { return x.length >= 2; });
     if (!ws.length) return 0;
-    var haupt = ws[ws.length - 1], beste = 0, tw = woerter(text).map(P.grund);
+    var haupt = ws[ws.length - 1], beste = 0, tw = woerter(String(text || "").replace(/([A-Za-zÄÖÜäöüß])-(?=[A-Za-zÄÖÜäöüß])/g, "$1")).map(P.grund);
     tw.forEach(function (w, i) {
       if (!w) return;
       if (w === haupt) {
@@ -111,7 +111,14 @@
     return null;
   }
   function stelleSuchen(ocr, sache) {
-    var z = ocr.z || [], W = ocr.w || 1, H = ocr.h || 1, out = [];
+    var z0 = ocr.z || [], W = ocr.w || 1, H = ocr.h || 1, out = [];
+    var z = z0.map(function (l) {
+      if (!/[A-Za-zÄÖÜäöüß]-\s*$/.test(l[0])) return l;
+      var u = z0.filter(function (v) { return v !== l && v[2] > l[2] && v[2] - (l[2] + l[4]) < l[4] * 1.2 && v[1] < l[1] + l[3] && v[1] + v[3] > l[1]; })
+        .sort(function (a, b) { return a[2] - b[2]; })[0];
+      var w1 = u && String(u[0]).trim().split(/\s+/)[0];
+      return w1 ? [String(l[0]).replace(/-\s*$/, "") + w1].concat(l.slice(1)) : l;
+    });
     var hoehen = z.map(function (l) { return l[4]; }).sort(function (a, b) { return a - b; });
     var mittel = hoehen.length ? hoehen[Math.floor(hoehen.length / 2)] : 10;
     // Preis-Kandidaten

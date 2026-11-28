@@ -27,6 +27,8 @@ gleich("Liste leeren", "leeren: ");
 gleich("Lösch die ganze Liste", "leeren: ");
 gleich("Erledigte löschen", "aufraeumen: ");
 gleich("Eier 10 Stück", "hinzu: 10 Stk Eier");
+gleich("Instant Kaffee", "hinzu: Instant Kaffee");
+gleich("Milch Instant Kaffee Red Bull", "hinzu: Milch | Instant Kaffee | Red Bull");
 if (!P.passt("Eier", "Ei") && !P.passt("Tomaten", "Tomate")) { fehler++; console.log("FALSCH  passt Tomaten/Tomate"); }
 if (!P.passt("Kaffee", "kaffee")) { fehler++; console.log("FALSCH  passt Kaffee"); }
 if (P.passt("Milch", "Butter")) { fehler++; console.log("FALSCH  Milch passt zu Butter"); }
