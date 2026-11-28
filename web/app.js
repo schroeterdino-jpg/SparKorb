@@ -328,11 +328,21 @@
   }
 
   var letzterPlan = null;
+  // Prospektbilder ueber das Handy laden (dort gemerkt), sonst direkt aus dem Internet
+  var lokal = {};
+  function bildLaden(img) {
+    var url = img.getAttribute("data-bild"); if (!url) return;
+    if (lokal[url]) { img.src = lokal[url]; return; }
+    if (!APP || !APP.bild) { img.src = url; return; }
+    bruecke("bild", url, 60).then(function (r) { lokal[url] = r.pfad; img.src = r.pfad; })
+      .catch(function () { img.src = url; img.onerror = function () { var c = img.closest(".crop,.ganz"); if (c) c.classList.add("kaputt"); }; });
+  }
+  function bilderLaden(wo) { wo.querySelectorAll("img[data-bild]").forEach(bildLaden); }
   function preisText(x) { return x == null ? "" : x.toFixed(2).replace(".", ",") + " €"; }
   function ausschnitt(a, nr) {
     if (!a.seite) return a.bild ? '<img class="foto" src="' + esc(a.bild) + '" alt="">' : "";
     var b = a.seite.box, W = a.seite.w || 1000, H = a.seite.h || 1400;
-    return '<div class="crop" data-seite="' + nr + '" style="aspect-ratio:' + (b.w * W / (b.h * H)).toFixed(3) + '"><img src="' + esc(a.seite.bild) + '" style="width:' + (100 / b.w).toFixed(2) + "%;left:" + (-b.x / b.w * 100).toFixed(2) + "%;top:" + (-b.y / b.h * 100).toFixed(2) + '%" alt="" loading="lazy"></div>';
+    return '<div class="crop" data-seite="' + nr + '" style="aspect-ratio:' + (b.w * W / (b.h * H)).toFixed(3) + '"><img data-bild="' + esc(a.seite.bild) + '" style="width:' + (100 / b.w).toFixed(2) + "%;left:" + (-b.x / b.w * 100).toFixed(2) + "%;top:" + (-b.y / b.h * 100).toFixed(2) + '%" alt=""></div>';
   }
   function reihenfolge(ketten, nah) {
     var pos = maerkte.pos, rest = ketten.slice(), out = [];
@@ -365,6 +375,7 @@
     if (fehler && fehler.length) h += '<div class="hinweis">Nicht erreichbar: ' + esc(fehler.join(", ")) + ". Diese Prospekte fehlen im Plan.</div>";
     h += '<div class="hinweis">Norma, Netto, Kaufland, Rewe und Edeka kommen in einer späteren Version.</div>';
     $("plan").innerHTML = h;
+    bilderLaden($("plan"));
     if ($("route")) $("route").onclick = function () {
       var z = ketten.map(function (k) { return { lat: nah[k].lat, lon: nah[k].lon, name: k }; });
       if (z.length === 1) return navi(nah[ketten[0]]);
@@ -375,8 +386,8 @@
     var b = e.target.closest("[data-phin]"); if (b && letzterPlan) return navi(letzterPlan.nah[b.dataset.phin]);
     var c = e.target.closest("[data-seite]"); if (!c || !letzterPlan) return;
     var a = letzterPlan.eintraege[+c.dataset.seite], x = a.seite.box;
-    blatt("<h3>" + esc(a.kette) + "-Prospekt, Seite " + a.seite.nr + '</h3><div class="ganz"><img src="' + esc(a.seite.bild) + '" alt=""><div class="mark" style="left:' + x.x * 100 + "%;top:" + x.y * 100 + "%;width:" + x.w * 100 + "%;height:" + x.h * 100 + '%"></div></div><button class="knopf breit grau" id="b-zu">Schließen</button>');
-    $("b-zu").onclick = zu;
+    blatt("<h3>" + esc(a.kette) + "-Prospekt, Seite " + a.seite.nr + '</h3><div class="ganz"><img data-bild="' + esc(a.seite.bild) + '" alt=""><div class="mark" style="left:' + x.x * 100 + "%;top:" + x.y * 100 + "%;width:" + x.w * 100 + "%;height:" + x.h * 100 + '%"></div></div><button class="knopf breit grau" id="b-zu">Schließen</button>');
+    $("b-zu").onclick = zu; bilderLaden($("blatt"));
   });
   $("los").addEventListener("click", losGehen);
 

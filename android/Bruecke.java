@@ -86,4 +86,8 @@ public class Bruecke {
     /** Prospektseite mit der Texterkennung lesen. Antwort per window.skAntwort(id, {...}) */
     @JavascriptInterface
     public void lesen(String id, String url) { if (url != null && url.startsWith("https://")) a.lesen(id, url); }
+
+    /** Prospektbild aufs Handy holen und den Pfad zurueckgeben. Antwort per window.skAntwort(id, {...}) */
+    @JavascriptInterface
+    public void bild(String id, String url) { if (url != null && url.startsWith("https://")) a.bild(id, url); }
 }
