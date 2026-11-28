@@ -126,10 +126,21 @@
       }
       if (p !== null && p > 0 && p < 500) preise.push({ p: p, x: l[1], y: l[2], w: l[3], h: l[4] });
     });
+    // Zeilen, in denen ein laengeres Wort mit der Sache beginnt ("Milchreis", "Milchschnitte")
+    var anders = z.filter(function (l) { return treffer(sache, l[0]) === 1; });
     z.forEach(function (l) {
       var s = treffer(sache, l[0]);
       if (!s) return;
       var cx = l[1] + l[3] / 2, cy = l[2] + l[4] / 2, best = null, bw = 0;
+      // "Milch" auf der Packung neben "Müller Milchreis" ist keine Milch
+      if (s >= 2 && anders.some(function (a) { return Math.abs((a[1] + a[3] / 2 - cx) / W) < 0.4 && Math.abs((a[2] + a[4] / 2 - cy) / H) < 0.15; })) s = 1;
+      // "Milch" / "Reis" auf zwei Zeilen untereinander, und "Milchreis" steht auf der Seite
+      if (s >= 2) z.forEach(function (u) {
+        if (u === l || u[2] < l[2] || u[2] - (l[2] + l[4]) > l[4] * 1.5 || u[1] > l[1] + l[3] || u[1] + u[3] < l[1]) return;
+        var w1 = woerter(u[0])[0]; if (!w1) return;
+        var zus = P.grund(woerter(l[0]).pop() + w1);
+        if (z.some(function (v) { return woerter(v[0]).some(function (w) { return P.grund(w) === zus; }); })) s = 1;
+      });
       preise.forEach(function (p) {
         var dx = (p.x + p.w / 2 - cx) / W, dy = (p.y + p.h / 2 - cy) / H;
         var d = Math.sqrt(dx * dx + dy * dy * 0.6);
