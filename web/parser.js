@@ -8,7 +8,7 @@
     dose: "Dose", dosen: "Dose", glas: "Glas", "gläser": "Glas", becher: "Becher", "stück": "Stk", stk: "Stk", beutel: "Beutel",
     "tüte": "Beutel", "tüten": "Beutel", kiste: "Kiste", kisten: "Kiste", bund: "Bund", netz: "Netz", tafel: "Tafel", tafeln: "Tafel",
     rolle: "Rolle", rollen: "Rolle", schale: "Schale", schalen: "Schale", kasten: "Kasten" };
-  var ADJ = /^(bio|frisch|rot|grün|gruen|gelb|weiß|weiss|schwarz|groß|gross|klein|gemahlen|geschnitten|gerieben|light|vegan|laktosefrei|fettarm|gefroren|tiefgekühlt|griechisch|italienisch|gekocht|geräuchert|alt|jung|mild|scharf|süß|suess|sauer|braun|natur|stilles|still|neu|lose)\w*$/i;
+  var ADJ = /^(bio|frisch|rot|grün|gruen|gelb|weiß|weiss|schwarz|groß|gross|klein|gemahlen|geschnitten|gerieben|light|vegan|laktosefrei|fettarm|gefroren|tiefgekühlt|griechisch|italienisch|gekocht|geräuchert|alt|jung|mild|scharf|süß|suess|sauer|braun|natur|stilles|still|neu|lose|instant|haltbar|energy|red|vollkorn|mager)\w*$/i;
 
   function klein(s) { return String(s || "").toLowerCase(); }
 
