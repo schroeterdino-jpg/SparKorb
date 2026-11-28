@@ -199,6 +199,71 @@ public class MainActivity extends Activity {
         });
     }
 
+    // ---------- Internet und Texterkennung (laufen im Hintergrund, Antwort per window.skAntwort) ----------
+    static final String UA = "Mozilla/5.0 (Linux; Android 14; SM-S931B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+    private final java.util.concurrent.ExecutorService netz = java.util.concurrent.Executors.newFixedThreadPool(3);
+    private final java.util.concurrent.ExecutorService leser = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private com.google.mlkit.vision.text.TextRecognizer erkenner;
+
+    private java.net.HttpURLConnection verbinden(String url) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setConnectTimeout(15000); c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept-Language", "de-DE,de;q=0.9");
+        return c;
+    }
+
+    private void antwort(String id, String json) { js("window.skAntwort&&window.skAntwort(" + JSONObject.quote(id) + "," + json + ")"); }
+
+    /** Holt eine Seite als Text. Antwort: {ok, text} oder {ok:false, fehler} */
+    void holen(final String id, final String url) {
+        netz.execute(() -> {
+            try {
+                java.net.HttpURLConnection c = verbinden(url);
+                int code = c.getResponseCode();
+                if (code >= 400) { antwort(id, new JSONObject().put("ok", false).put("fehler", "Seite antwortet " + code).toString()); return; }
+                java.io.InputStream in = c.getInputStream();
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                in.close();
+                antwort(id, new JSONObject().put("ok", true).put("text", b.toString("UTF-8")).toString());
+            } catch (Throwable t) {
+                try { antwort(id, new JSONObject().put("ok", false).put("fehler", String.valueOf(t.getMessage())).toString()); } catch (Throwable ignored) { }
+            }
+        });
+    }
+
+    /** Liest eine Prospektseite mit der Texterkennung. Antwort: {ok, w, h, z: [[text, x, y, breite, hoehe], ...]} */
+    void lesen(final String id, final String url) {
+        leser.execute(() -> {
+            try {
+                java.net.HttpURLConnection c = verbinden(url);
+                java.io.InputStream in = c.getInputStream();
+                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeStream(in);
+                in.close();
+                if (bmp == null) throw new Exception("Bild nicht lesbar");
+                if (erkenner == null) erkenner = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                com.google.mlkit.vision.text.Text t = com.google.android.gms.tasks.Tasks.await(
+                        erkenner.process(com.google.mlkit.vision.common.InputImage.fromBitmap(bmp, 0)), 40, java.util.concurrent.TimeUnit.SECONDS);
+                org.json.JSONArray z = new org.json.JSONArray();
+                for (com.google.mlkit.vision.text.Text.TextBlock bl : t.getTextBlocks()) {
+                    for (com.google.mlkit.vision.text.Text.Line ln : bl.getLines()) {
+                        android.graphics.Rect r = ln.getBoundingBox();
+                        if (r == null) continue;
+                        z.put(new org.json.JSONArray().put(ln.getText()).put(r.left).put(r.top).put(r.width()).put(r.height()));
+                    }
+                }
+                JSONObject o = new JSONObject().put("ok", true).put("w", bmp.getWidth()).put("h", bmp.getHeight()).put("z", z);
+                bmp.recycle();
+                antwort(id, o.toString());
+            } catch (Throwable t) {
+                try { antwort(id, new JSONObject().put("ok", false).put("fehler", String.valueOf(t.getMessage())).toString()); } catch (Throwable ignored) { }
+            }
+        });
+    }
+
     void oeffnen(String url) {
         try { if (url != null && url.startsWith("https://")) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) { }
     }

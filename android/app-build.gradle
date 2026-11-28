@@ -29,8 +29,17 @@ android {
         }
     }
 
+    packaging {
+        resources { excludes += ['META-INF/*.kotlin_module'] }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Texterkennung direkt auf dem Handy (kostenlos, ohne Internet, Modell steckt in der App)
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
