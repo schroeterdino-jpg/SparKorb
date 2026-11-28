@@ -242,11 +242,15 @@
   // Prospekte einmal am Tag neu holen
   function prospekte(erlaubt) {
     var tag = AW.heute(), c = laden("prosp", null);
-    if (c && c.tag === tag && !c.fehler.length) return Promise.resolve(c);
-    var e = { tag: tag, penny: [], lidl: { seiten: [], angebote: [] }, aldi: [], fehler: [] };
+    if (c && c.tag === tag && (!c.fehler.length || Date.now() - (c.zeit || 0) < 3600 * 1000)) return Promise.resolve(c);
+    var e = { tag: tag, zeit: Date.now(), penny: [], lidl: { seiten: [], angebote: [] }, aldi: [], fehler: [] };
     var los = [];
     if (erlaubt.indexOf("Penny") >= 0) los.push(holen(QUELLE.penny).then(function (h) { e.penny = AW.pennyLesen(h, tag); if (!e.penny.length) throw 0; }).catch(function () { e.fehler.push("Penny"); }));
-    if (erlaubt.indexOf("Aldi") >= 0) los.push(holen(QUELLE.aldi).then(function (h) { e.aldi = AW.aldiSeiten(h); if (!e.aldi.length) throw 0; }).catch(function () { e.fehler.push("Aldi"); }));
+    if (erlaubt.indexOf("Aldi") >= 0) los.push(holen(QUELLE.aldi).then(function (h) {
+      e.aldi = AW.aldiSeiten(h); if (!e.aldi.length) throw 0;
+      // Ist der Prospekt wirklich noch da? (Aldi nimmt ihn am Wochenende vom Server, bevor der neue online ist)
+      if (APP.bild) return bruecke("bild", e.aldi[0].bild, 60).catch(function () { e.aldi = []; e.fehler.push("Aldi (alter Prospekt abgelaufen, der neue ist noch nicht online)"); });
+    }).catch(function () { e.fehler.push("Aldi"); }));
     if (erlaubt.indexOf("Lidl") >= 0) los.push(holen(QUELLE.lidl).then(function (h) {
       return Promise.all(AW.lidlProspekte(h, tag).slice(0, 4).map(function (p) {
         return holen(QUELLE.lidlApi + encodeURIComponent(p.id)).then(function (t) {
