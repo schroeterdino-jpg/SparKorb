@@ -15,18 +15,20 @@
   function treffer(sache, text, istName) {
     var ws = woerter(sache).map(P.grund).filter(function (x) { return x.length >= 2; });
     if (!ws.length) return 0;
-    var haupt = ws[ws.length - 1], beste = 0, tw = woerter(String(text || "").replace(/([A-Za-zÄÖÜäöüß])-(?=[A-Za-zÄÖÜäöüß])/g, "$1")).map(P.grund);
+    var roh = woerter(String(text || "").replace(/([A-Za-zÄÖÜäöüß])-(?=[A-Za-zÄÖÜäöüß])/g, "$1"));
+    var haupt = ws[ws.length - 1], beste = 0, tw = roh.map(P.grund), sacheRoh = woerter(sache).pop() || "";
     tw.forEach(function (w, i) {
       if (!w) return;
       if (w === haupt) {
         var g = 3;
+        if (roh[i].length - sacheRoh.length >= 2 && !/^eier$/i.test(roh[i])) g = 1; // "Reisen" ist kein "Reis"
         if (/^(mit|ohne|und|auf|aus|nach|plus)$/.test(tw[i - 1] || "") || /^(mit|ohne|aus|nach)$/.test(tw[i - 2] || "")) g = 1; // "Rama mit Butter", "aus feinster Butter"
         else if (tw[i + 1] === "oder" || tw[i - 1] === "oder" || /sorte|z ?b\b/.test(tw.join(" "))) g = 1; // "Sorten, z. B. Salami oder Drei Käse"
         else if (tw.slice(0, i).some(function (x) { return TRAEGER.test(x); })) g = 1; // "Pinsa Salami", "Pizza Salami" ist keine Salami
         else if (istName && tw.slice(i + 1).some(function (x) { return /^[a-z]{3,}$/.test(x) && !EINHEIT.test(x); })) g = 2; // "Orange Spritz", "Butter Kekse"
         beste = Math.max(beste, g);
       }
-      else if (haupt.length >= 4 && w.length > haupt.length && w.slice(-haupt.length) === haupt) beste = Math.max(beste, i > 0 && /^(mit|ohne|und|auf)$/.test(tw[i - 1]) || tw.slice(0, i).some(function (x) { return TRAEGER.test(x); }) ? 1 : 2);
+      else if (haupt.length >= 4 && w.length >= haupt.length + 3 && w.slice(-haupt.length) === haupt) beste = Math.max(beste, i > 0 && /^(mit|ohne|und|auf)$/.test(tw[i - 1]) || tw.slice(0, i).some(function (x) { return TRAEGER.test(x); }) ? 1 : 2);
       else if (haupt.length >= 4 && w.indexOf(haupt) === 0) beste = Math.max(beste, 1);
     });
     if (beste && ws.length > 1) { // "frische Milch": die anderen Woerter sollen moeglichst auch vorkommen
@@ -134,6 +136,8 @@
         if ((m3 = roh.match(/^(\d)(\d{2})$/))) p = +(m3[1] + "." + m3[2]);
         else if ((m3 = roh.match(/^[-–.]*(\d{2})$/))) p = +("0." + m3[1]);
       }
+      if (p !== null && p < 1 && z.some(function (o) { return o !== l && /%/.test(o[0]) && Math.abs((o[2] + o[4] / 2) - (l[2] + l[4] / 2)) < l[4] && o[1] >= l[1] && o[1] - (l[1] + l[3]) < l[4]; })) p = null; // "33 %"
+      if (p !== null && /%/.test(l[0])) p = null;
       if (p !== null && p > 0 && p < 500) preise.push({ p: p, x: l[1], y: l[2], w: l[3], h: l[4] });
     });
     // Zeilen, in denen ein laengeres Wort mit der Sache beginnt ("Milchreis", "Milchschnitte")
@@ -142,6 +146,11 @@
       var s = treffer(sache, l[0]);
       if (!s) return;
       var cx = l[1] + l[3] / 2, cy = l[2] + l[4] / 2, best = null, bw = 0;
+      // Kleingedrucktes unter einem groesseren Produktnamen (Beschreibung, Zutaten, Sorten) zaehlt nicht
+      if (s >= 2 && z.some(function (o) {
+        return o !== l && o[4] >= l[4] * 1.4 && /[A-Za-zÄÖÜäöüß]{4,}/.test(o[0]) && !/%|aktion|spare|preis|stück|stueck|neu\b|xxl/i.test(o[0]) &&
+          o[2] < l[2] && l[2] - o[2] < H * 0.12 && o[1] < l[1] + l[3] && o[1] + o[3] > l[1];
+      })) s = 1;
       // Zeile direkt darueber nennt Sorten ("Versch. Sorten, z. B.") -> nur eine Sorte, nicht das Produkt
       if (s >= 2 && z.some(function (o) { return o !== l && o[2] < l[2] && l[2] - (o[2] + o[4]) < l[4] * 1.5 && o[1] < l[1] + l[3] && o[1] + o[3] > l[1] && /sorten|z\.\s?b\.?\s*$/i.test(o[0]); })) s = 1;
       // "Milch" auf der Packung neben "Müller Milchreis" ist keine Milch
