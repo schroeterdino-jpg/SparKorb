@@ -325,13 +325,24 @@
       return naechste();
     }).then(function () {
       ocrAufraeumen(p);
-      var r = AW.plan(sachen, angebote, erlaubt, einst.laeden);
       losLaeuft = false;
-      planZeigen(r, p.fehler, nah);
+      letzterLauf = { sachen: sachen, angebote: angebote, erlaubt: erlaubt, fehler: p.fehler, nah: nah };
+      neuPlanen();
     }).catch(function (e) { losFehler("Das hat nicht geklappt: " + (e && e.message || e)); });
   }
 
-  var letzterPlan = null;
+  var letzterPlan = null, letzterLauf = null;
+  // "Passt nicht": falsche Treffer eine Woche lang ausblenden
+  var weg = laden("weg", {});
+  (function () { var grenze = Date.now() - 8 * 24 * 3600 * 1000; Object.keys(weg).forEach(function (k) { if (weg[k] < grenze) delete weg[k]; }); speichern("weg", weg); })();
+  function wegSchluessel(s, a) {
+    return SKParser.grund(s.name) + "|" + a.kette + "|" + (a.seite ? a.seite.bild + "#" + Math.round(a.seite.box.x * 100) + "," + Math.round(a.seite.box.y * 100) : a.name);
+  }
+  function neuPlanen() {
+    var L = letzterLauf, gefiltert = {};
+    L.sachen.forEach(function (s) { gefiltert[s.id] = (L.angebote[s.id] || []).filter(function (a) { return !weg[wegSchluessel(s, a)]; }); });
+    planZeigen(AW.plan(L.sachen, gefiltert, L.erlaubt, einst.laeden), L.fehler, L.nah);
+  }
   // Prospektbilder ueber das Handy laden (dort gemerkt), sonst direkt aus dem Internet
   var lokal = {};
   function bildLaden(img) {
@@ -358,7 +369,8 @@
   }
   function planZeigen(r, fehler, nah) {
     var ketten = reihenfolge(Object.keys(r.laeden), nah), alle = [];
-    letzterPlan = { ketten: ketten, nah: nah, eintraege: alle };
+    var zuSache = [];
+    letzterPlan = { ketten: ketten, nah: nah, eintraege: alle, sachen: zuSache };
     var h = '<h2 class="ptitel">Dein Einkaufsplan</h2>';
     if (ketten.length) {
       h += '<div class="psumme">' + ketten.length + (ketten.length > 1 ? " Läden" : " Laden") + (r.summe ? " · zusammen " + (r.unvollstaendig ? "mindestens " : "ca. ") + preisText(r.summe) : "") + "</div>";
@@ -369,9 +381,9 @@
       h += '<div class="pladen"><div class="markt">' + logo(m) + '<div class="txt"><div class="n">' + esc(k) + '</div><div class="a">' + esc(m.adresse || m.name) + '</div><div class="d">' +
         zahlText(Math.round(m.dist * 10) / 10) + ' km</div></div><button class="knopf klein" data-phin="' + esc(k) + '">Hin</button></div>';
       r.laeden[k].forEach(function (e) {
-        var a = e.angebot, nr = alle.length; alle.push(a);
+        var a = e.angebot, nr = alle.length; alle.push(a); zuSache.push(e.sache);
         h += '<div class="pk"><div class="pkopf"><b>' + esc(e.sache.name) + '</b><span class="ppreis">' + (a.preis != null ? preisText(a.preis) : "Preis im Bild") + "</span></div>" +
-          '<div class="pname"><span class="pbei">bei ' + esc(k) + "</span> " + esc(a.name) + (a.seite ? " · Seite " + a.seite.nr : "") + "</div>" + ausschnitt(a, nr) + "</div>";
+          '<div class="pname"><span class="pbei">bei ' + esc(k) + "</span> " + esc(a.name) + (a.seite ? " · Seite " + a.seite.nr : "") + "</div>" + ausschnitt(a, nr) + '<button class="pweg" data-weg="' + nr + '">✕ Passt nicht</button></div>';
       });
       h += "</div>";
     });
@@ -388,6 +400,13 @@
   }
   $("plan").addEventListener("click", function (e) {
     var b = e.target.closest("[data-phin]"); if (b && letzterPlan) return navi(letzterPlan.nah[b.dataset.phin]);
+    var w = e.target.closest("[data-weg]");
+    if (w && letzterPlan && letzterLauf) {
+      var nrW = +w.dataset.weg, sW = letzterPlan.sachen[nrW];
+      weg[wegSchluessel(sW, letzterPlan.eintraege[nrW])] = Date.now(); speichern("weg", weg);
+      var y = window.scrollY; neuPlanen(); window.scrollTo(0, y);
+      return toast("Weg damit. Plan für " + sW.name + " neu gerechnet");
+    }
     var c = e.target.closest("[data-seite]"); if (!c || !letzterPlan) return;
     var a = letzterPlan.eintraege[+c.dataset.seite], x = a.seite.box;
     blatt("<h3>" + esc(a.kette) + "-Prospekt, Seite " + a.seite.nr + '</h3><div class="ganz"><img data-bild="' + esc(a.seite.bild) + '" alt=""><div class="mark" style="left:' + x.x * 100 + "%;top:" + x.y * 100 + "%;width:" + x.w * 100 + "%;height:" + x.h * 100 + '%"></div></div><button class="knopf breit grau" id="b-zu">Schließen</button>');
